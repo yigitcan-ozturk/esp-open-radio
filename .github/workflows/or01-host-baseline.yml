@@ -1,0 +1,41 @@
+name: OR01 host baseline
+on:
+  push:
+    branches: [research/or01-baseline-ci]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-baseline:
+    if: github.repository == 'yigitcan-ozturk/esp-open-radio' && github.ref == 'refs/heads/research/or01-baseline-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run upstream host suite and capture evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/or01-evidence"
+          out="${RUNNER_TEMP}/or01-evidence"
+          git rev-parse HEAD > "$out/tested-commit.txt"
+          git rev-parse HEAD~1 > "$out/upstream-base-commit.txt"
+          { uname -a; cc --version; python3 --version; git --version; } > "$out/environment.txt"
+          git diff --exit-code HEAD~1 HEAD -- tests components fw tools docs
+          set +e
+          bash tests/host/run.sh 2>&1 | tee "$out/host-tests.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$rc" > "$out/exit-code.txt"
+          printf '%s\n' 'HOST_ONLY; not RF, hardware, simulator or clinical validation' > "$out/scope.txt"
+          (cd "$out" && sha256sum tested-commit.txt upstream-base-commit.txt environment.txt host-tests.log exit-code.txt scope.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+          exit "$rc"
+      - name: Store evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: or01-host-baseline-evidence
+          path: ${{ runner.temp }}/or01-evidence
+          retention-days: 14
