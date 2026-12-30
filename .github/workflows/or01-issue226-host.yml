@@ -1,0 +1,48 @@
+name: OR01 Issue 226 host validation
+on:
+  push:
+    branches: [research/or01-issue226-ci]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    if: github.repository == 'yigitcan-ozturk/esp-open-radio' && github.ref == 'refs/heads/research/or01-issue226-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check scope and run upstream host suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/or01-issue226-evidence"
+          mkdir -p "$out"
+          base=4e4870c22d4aa2ffdf9cc037a70a695e12bfc20a
+          candidate=315e17249eb6a9a81ec6cf206bcd3b740198baa8
+          git rev-parse HEAD > "$out/ci-commit.txt"
+          git rev-parse "$candidate^{commit}" > "$out/tested-commit.txt"
+          git merge-base --is-ancestor "$base" "$candidate"
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git diff --name-only "$base" "$candidate")" = "tests/host/test_conn.c"
+          git diff --exit-code "$candidate" HEAD -- . ':(exclude).github/workflows/or01-issue226-host.yml'
+          printf '%s  %s\n' f04db93dca1c7726b84acf9903d5daef71b4bc7104771310b1d4a05b4e25da24 tests/host/test_conn.c | sha256sum -c
+          { uname -a; cc --version; python3 --version; git --version; } > "$out/environment.txt"
+          set +e
+          bash tests/host/run.sh 2>&1 | tee "$out/host-tests.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$rc" > "$out/exit-code.txt"
+          printf '%s\n' 'HOST_ONLY; no hardware or RF validation; test-only change' > "$out/scope.txt"
+          (cd "$out" && sha256sum ci-commit.txt tested-commit.txt environment.txt host-tests.log exit-code.txt scope.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+          exit "$rc"
+      - name: Store evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: or01-issue226-host-evidence
+          path: ${{ runner.temp }}/or01-issue226-evidence
+          retention-days: 14
